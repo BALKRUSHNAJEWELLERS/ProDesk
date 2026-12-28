@@ -4,6 +4,7 @@ import { BellRing, FileLock2, FileText, Search, UserCheck } from "lucide-react";
 import { Badge } from "@/components/ui/Badge";
 import { Button } from "@/components/ui/Button";
 import { Card, CardBody, CardHeader } from "@/components/ui/Card";
+import { IconTile } from "@/components/ui/IconTile";
 import { InterestForm } from "@/components/itr/InterestForm";
 import { PageIntro } from "@/components/layout/PageIntro";
 import { getSettings } from "@/server/modules/settings";
@@ -20,22 +21,18 @@ const plan = [
   {
     icon: UserCheck,
     title: "A verified professional",
-    text: "Your return is to be prepared by a professional whose credentials we have checked, not by a form alone.",
   },
   {
     icon: FileLock2,
     title: "Private documents",
-    text: "Share Form 16, statements and proofs through private storage instead of email or chat.",
   },
   {
     icon: FileText,
     title: "You approve it first",
-    text: "See the draft and ask questions before anything is submitted in your name.",
   },
   {
     icon: BellRing,
     title: "Follow every step",
-    text: "Know what is still needed, what is being worked on and when it is done.",
   },
 ];
 
@@ -67,16 +64,10 @@ export default function ItrFiling() {
           <h2 id="itr-plan" className="text-2xl">
             What we are building
           </h2>
-          <ul className="mt-6 space-y-5">
-            {plan.map(({ icon: Icon, title, text }) => (
-              <li key={title} className="flex gap-4">
-                <span className="grid size-10 shrink-0 place-items-center rounded-full bg-sky-100 text-royal-700">
-                  <Icon className="size-5" aria-hidden />
-                </span>
-                <div>
-                  <h3 className="text-lg">{title}</h3>
-                  <p className="mt-0.5 text-sm text-ink-700">{text}</p>
-                </div>
+          <ul className="mt-6 grid grid-cols-2 gap-3 sm:gap-4">
+            {plan.map(({ icon, title }) => (
+              <li key={title}>
+                <IconTile icon={icon} name={title} />
               </li>
             ))}
           </ul>

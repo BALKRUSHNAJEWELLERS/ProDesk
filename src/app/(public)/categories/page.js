@@ -2,7 +2,8 @@ import { Suspense } from "react";
 import Link from "next/link";
 import { connection } from "next/server";
 import { PageIntro } from "@/components/layout/PageIntro";
-import { Card, CardBody } from "@/components/ui/Card";
+import { IconTile, TileGrid } from "@/components/ui/IconTile";
+import { categoryIcon } from "@/components/ui/catalogue-icons";
 import { cachedCategories } from "@/server/modules/public";
 import { professions } from "@/config/site";
 
@@ -18,21 +19,18 @@ async function List() {
   const cats = await cachedCategories();
   return (
     <>
-      <div className="mx-auto grid max-w-6xl gap-4 px-4 py-10 md:grid-cols-2 lg:grid-cols-3">
+      <TileGrid className="mx-auto max-w-6xl px-4 py-10">
         {cats.map((c) => (
-          <Link key={c.slug} href={`/professionals?category=${c.slug}`} className="group">
-            <Card className="h-full transition-shadow group-hover:shadow-lg">
-              <CardBody>
-                <h2 className="text-lg">{c.name}</h2>
-                {c.description && <p className="mt-1 text-sm text-ink-700">{c.description}</p>}
-                <p className="mt-3 text-xs text-ink-500">
-                  {c.professionals} verified professional{c.professionals === 1 ? "" : "s"}
-                </p>
-              </CardBody>
-            </Card>
-          </Link>
+          <li key={c.slug}>
+            <IconTile
+              icon={categoryIcon(c.slug)}
+              name={c.name}
+              href={`/professionals?category=${c.slug}`}
+              heading="h2"
+            />
+          </li>
         ))}
-      </div>
+      </TileGrid>
       <section className="mx-auto max-w-6xl px-4 pb-16">
         <h2 className="text-xl">Or browse by profession</h2>
         <ul className="mt-3 flex flex-wrap gap-2">

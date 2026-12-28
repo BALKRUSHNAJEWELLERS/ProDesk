@@ -22,9 +22,10 @@ import { Card, CardBody } from "@/components/ui/Card";
 import { Field, Input, Select } from "@/components/ui/Field";
 import { ProfessionalCard } from "@/components/ui/ProfessionalCard";
 import { Faq } from "@/components/ui/Faq";
+import { IconTile, TileGrid } from "@/components/ui/IconTile";
+import { categoryIcon, serviceIcon } from "@/components/ui/catalogue-icons";
 import { JsonLd } from "@/components/ui/JsonLd";
 import { cachedCategories, cachedFeatured, cachedServices } from "@/server/modules/public";
-import { formatFee } from "@/lib/format";
 
 export const metadata = {
   title: { absolute: `${site.name}: find verified CAs, accountants, advocates and tax consultants` },
@@ -37,17 +38,14 @@ const points = [
   {
     icon: ShieldCheck,
     title: "Verified professionals",
-    text: "Every listed CA, advocate and consultant is checked by our team before they appear.",
   },
   {
     icon: FileLock2,
     title: "Private document sharing",
-    text: "Share files securely. Links expire in minutes and every access is logged.",
   },
   {
     icon: CalendarClock,
     title: "Never miss a deadline",
-    text: "Tasks, document requests and appointments with automatic reminders.",
   },
 ];
 
@@ -55,15 +53,13 @@ const steps = [
   {
     icon: Search,
     title: "Search",
-    text: "Filter by category, expertise, city, language, fee and availability.",
   },
   {
     icon: UserCheck,
     title: "Compare",
-    text: "Read verified profiles with qualifications, experience and indicative fees.",
   },
-  { icon: MessagesSquare, title: "Connect", text: "Request a consultation and share documents privately." },
-  { icon: Rocket, title: "Get it done", text: "Track tasks, deadlines and appointments in one place." },
+  { icon: MessagesSquare, title: "Connect" },
+  { icon: Rocket, title: "Get it done" },
 ];
 
 function Section({ id, title, intro, action, children, tone = "white" }) {
@@ -85,6 +81,20 @@ function Section({ id, title, intro, action, children, tone = "white" }) {
   );
 }
 
+function Audience({ icon: Icon, title, children }) {
+  return (
+    <Card>
+      <CardBody className="flex h-full flex-col items-center gap-4 py-8 text-center">
+        <span className="grid size-14 place-items-center rounded-2xl bg-sky-100 text-royal-600">
+          <Icon className="size-7" strokeWidth={1.75} aria-hidden />
+        </span>
+        <h3 className="font-sans text-lg font-semibold">{title}</h3>
+        <div className="flex flex-wrap justify-center gap-2">{children}</div>
+      </CardBody>
+    </Card>
+  );
+}
+
 const seeAll = (href, label) => (
   <Link
     href={href}
@@ -100,64 +110,35 @@ async function CategoriesSection() {
   const cats = await cachedCategories();
   if (!cats.length) return null;
   return (
-    <Section
-      id="categories"
-      title="Browse by category"
-      intro="Start with the kind of help you need."
-      action={seeAll("/categories", "All categories")}
-    >
-      <ul className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
+    <Section id="categories" title="Browse by category" action={seeAll("/categories", "All categories")}>
+      <TileGrid>
         {cats.map((c) => (
           <li key={c.slug}>
-            <Link href={`/professionals?category=${c.slug}`} className="group block h-full">
-              <Card className="h-full transition-shadow group-hover:shadow-lg">
-                <CardBody>
-                  <h3 className="text-lg">{c.name}</h3>
-                  {c.description && <p className="mt-1 text-sm text-ink-700">{c.description}</p>}
-                  <p className="mt-3 text-xs text-ink-500">
-                    {c.professionals} verified professional{c.professionals === 1 ? "" : "s"}
-                  </p>
-                </CardBody>
-              </Card>
-            </Link>
+            <IconTile icon={categoryIcon(c.slug)} name={c.name} href={`/professionals?category=${c.slug}`} />
           </li>
         ))}
-      </ul>
+      </TileGrid>
     </Section>
   );
 }
 
 async function ServicesSection() {
   await connection();
-  const services = await cachedServices({ limit: 6 });
+  const services = await cachedServices({ limit: 8 });
   if (!services.length) return null;
   return (
-    <Section
-      id="services"
-      tone="tint"
-      title="Popular services"
-      intro="Most-requested work, from the professionals listed today."
-      action={seeAll("/services", "All services")}
-    >
-      <ul className="grid gap-4 md:grid-cols-2 lg:grid-cols-3">
+    <Section id="services" tone="tint" title="Popular services" action={seeAll("/services", "All services")}>
+      <TileGrid>
         {services.map((s) => (
           <li key={s.slug}>
-            <Link href={`/professionals?service=${s.slug}`} className="group block h-full">
-              <Card className="h-full transition-shadow group-hover:shadow-lg">
-                <CardBody className="flex h-full flex-col">
-                  <p className="text-xs font-medium uppercase tracking-wide text-royal-700">{s.category}</p>
-                  <h3 className="mt-1 text-lg">{s.name}</h3>
-                  {s.summary && <p className="mt-1 text-sm text-ink-700">{s.summary}</p>}
-                  <p className="mt-auto pt-3 text-xs text-ink-500">
-                    {s.professionals} professional{s.professionals === 1 ? "" : "s"}
-                    {formatFee(s.priceFrom) ? ` · ${formatFee(s.priceFrom)}` : ""}
-                  </p>
-                </CardBody>
-              </Card>
-            </Link>
+            <IconTile
+              icon={serviceIcon(s.slug, s.categorySlug)}
+              name={s.name}
+              href={`/professionals?service=${s.slug}`}
+            />
           </li>
         ))}
-      </ul>
+      </TileGrid>
     </Section>
   );
 }
@@ -287,19 +268,14 @@ export default function Home() {
         </div>
       </section>
 
-      <section
-        className="mx-auto grid max-w-6xl gap-4 px-4 py-14 md:grid-cols-3"
-        aria-label="Why use this platform"
-      >
-        {points.map(({ icon: Icon, title, text }) => (
-          <Card key={title}>
-            <CardBody>
-              <Icon className="size-6 text-royal-600" aria-hidden />
-              <h2 className="mt-3 text-lg">{title}</h2>
-              <p className="mt-1 text-sm text-ink-700">{text}</p>
-            </CardBody>
-          </Card>
-        ))}
+      <section className="mx-auto max-w-6xl px-4 py-14" aria-label="Why use this platform">
+        <TileGrid columns={3}>
+          {points.map(({ icon, title }) => (
+            <li key={title}>
+              <IconTile icon={icon} name={title} heading="h2" />
+            </li>
+          ))}
+        </TileGrid>
       </section>
 
       <Suspense fallback={skeleton("categories")}>
@@ -368,60 +344,28 @@ export default function Home() {
       </section>
 
       <Section id="how-it-works" title="How it works">
-        <ol className="grid gap-4 md:grid-cols-4">
-          {steps.map(({ icon: Icon, title, text }, i) => (
+        <TileGrid as="ol">
+          {steps.map(({ icon, title }, i) => (
             <li key={title}>
-              <Card className="h-full">
-                <CardBody>
-                  <span className="grid size-10 place-items-center rounded-full bg-sky-100 text-royal-700">
-                    <Icon className="size-5" aria-hidden />
-                  </span>
-                  <h3 className="mt-3 text-lg">
-                    {i + 1}. {title}
-                  </h3>
-                  <p className="mt-1 text-sm text-ink-700">{text}</p>
-                </CardBody>
-              </Card>
+              <IconTile icon={icon} name={`${i + 1}. ${title}`} />
             </li>
           ))}
-        </ol>
+        </TileGrid>
       </Section>
 
       <Section id="benefits" tone="tint" title="Built for both sides of the desk">
         <div className="grid gap-4 md:grid-cols-2">
-          <Card>
-            <CardBody>
-              <Rocket className="size-6 text-royal-600" aria-hidden />
-              <h3 className="mt-3 text-xl">For entrepreneurs and individuals</h3>
-              <ul className="mt-3 list-disc space-y-1.5 pl-5 text-sm text-ink-700">
-                <li>Find professionals whose credentials have been checked</li>
-                <li>Compare experience, languages, location and indicative fees up front</li>
-                <li>Share documents privately instead of over email or chat</li>
-                <li>See requests, deadlines and appointments in one place</li>
-              </ul>
-              <div className="mt-5 flex flex-wrap gap-2">
-                <Button href="/professionals">Find a professional</Button>
-                <Button href="/client/service-requests" variant="secondary">
-                  Post a requirement
-                </Button>
-              </div>
-            </CardBody>
-          </Card>
-          <Card>
-            <CardBody>
-              <Briefcase className="size-6 text-royal-600" aria-hidden />
-              <h3 className="mt-3 text-xl">For professionals</h3>
-              <ul className="mt-3 list-disc space-y-1.5 pl-5 text-sm text-ink-700">
-                <li>A verified public profile that clients can find and compare</li>
-                <li>Office management: clients, tasks, deadlines, documents and appointments</li>
-                <li>Team roles, with staff limited to the clients assigned to them</li>
-                <li>Works in the browser and as an installable app</li>
-              </ul>
-              <Button className="mt-5" variant="secondary" href="/for-professionals">
-                <Users className="size-4" aria-hidden /> Join as a professional
-              </Button>
-            </CardBody>
-          </Card>
+          <Audience icon={Rocket} title="For entrepreneurs and individuals">
+            <Button href="/professionals">Find a professional</Button>
+            <Button href="/client/service-requests" variant="secondary">
+              Post a requirement
+            </Button>
+          </Audience>
+          <Audience icon={Briefcase} title="For professionals">
+            <Button variant="secondary" href="/for-professionals">
+              <Users className="size-4" aria-hidden /> Join as a professional
+            </Button>
+          </Audience>
         </div>
       </Section>
 

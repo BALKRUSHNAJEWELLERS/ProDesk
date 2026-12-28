@@ -1,10 +1,9 @@
 import { Suspense } from "react";
 import { connection } from "next/server";
 import { PageIntro } from "@/components/layout/PageIntro";
-import { Card, CardBody } from "@/components/ui/Card";
-import { Button } from "@/components/ui/Button";
+import { IconTile, TileGrid } from "@/components/ui/IconTile";
+import { serviceIcon } from "@/components/ui/catalogue-icons";
 import { cachedServices } from "@/server/modules/public";
-import { formatFee } from "@/lib/format";
 
 export const metadata = {
   title: "Services",
@@ -17,26 +16,18 @@ async function List() {
   await connection();
   const services = await cachedServices();
   return (
-    <div className="mx-auto grid max-w-6xl gap-4 px-4 py-10 md:grid-cols-2">
+    <TileGrid className="mx-auto max-w-6xl px-4 py-10">
       {services.map((s) => (
-        <Card key={s.slug}>
-          <CardBody className="flex items-start justify-between gap-4">
-            <div>
-              <p className="text-xs font-medium uppercase tracking-wide text-royal-700">{s.category}</p>
-              <h2 className="mt-1 text-lg">{s.name}</h2>
-              {s.summary && <p className="mt-1 text-sm text-ink-700">{s.summary}</p>}
-              <p className="mt-2 text-xs text-ink-500">
-                {s.professionals} professional{s.professionals === 1 ? "" : "s"}
-                {formatFee(s.priceFrom) ? ` · indicative ${formatFee(s.priceFrom).toLowerCase()}` : ""}
-              </p>
-            </div>
-            <Button variant="secondary" size="sm" href={`/professionals?service=${s.slug}`}>
-              Find
-            </Button>
-          </CardBody>
-        </Card>
+        <li key={s.slug}>
+          <IconTile
+            icon={serviceIcon(s.slug, s.categorySlug)}
+            name={s.name}
+            href={`/professionals?service=${s.slug}`}
+            heading="h2"
+          />
+        </li>
       ))}
-    </div>
+    </TileGrid>
   );
 }
 

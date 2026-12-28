@@ -1,14 +1,12 @@
+import { BadgeCheck, LockKeyhole, Sparkles } from "lucide-react";
 import { PageIntro } from "@/components/layout/PageIntro";
-import { Card, CardBody } from "@/components/ui/Card";
+import { IconTile, TileGrid } from "@/components/ui/IconTile";
 
 export const metadata = { title: "About" };
 const values = [
-  [
-    "Trust first",
-    "Professionals are reviewed before they are listed, and we say exactly what that review covers.",
-  ],
-  ["Privacy by default", "Documents are private, links expire quickly and access is logged."],
-  ["Less admin, more advice", "Reminders, checklists and tracking take the chasing off professionals."],
+  { icon: BadgeCheck, title: "Trust first" },
+  { icon: LockKeyhole, title: "Privacy by default" },
+  { icon: Sparkles, title: "Less admin, more advice" },
 ];
 export default function About() {
   return (
@@ -17,16 +15,13 @@ export default function About() {
         title="About us"
         text="We are building a place where businesses find the right professional, and professionals get software that runs their office."
       />
-      <div className="mx-auto grid max-w-6xl gap-4 px-4 py-12 md:grid-cols-3">
-        {values.map(([t, x]) => (
-          <Card key={t}>
-            <CardBody>
-              <h2 className="text-lg">{t}</h2>
-              <p className="mt-1 text-sm text-ink-700">{x}</p>
-            </CardBody>
-          </Card>
+      <TileGrid columns={3} className="mx-auto max-w-6xl px-4 py-12">
+        {values.map(({ icon, title }) => (
+          <li key={title}>
+            <IconTile icon={icon} name={title} heading="h2" />
+          </li>
         ))}
-      </div>
+      </TileGrid>
       <section className="mx-auto max-w-3xl px-4 pb-16 text-ink-700">
         <h2 className="text-2xl">Our story</h2>
         <p className="mt-3">
