@@ -53,5 +53,5 @@ Daily loop (what the home screen is built around): **Due today / this week, awai
 1. Professional opens app on poor connection; cached task list and calendar render from IndexedDB.
 2. Adds a note and completes a task; changes are queued with a client-generated ID and timestamp.
 3. Connection returns; queue replays; server validates permissions again.
-4. Conflicts: last-writer-wins for simple fields, **flag for review** for notes edited on two devices. Documents are never queued offline for sensitive content in MVP (privacy); only metadata and small notes.
+4. Conflicts: last-writer-wins for simple fields, **flag for review** for notes edited on two devices. **Built in Phase 10:** a task changed by someone else in the meantime is shown to the person, who chooses which version to keep; notes are only added, so they cannot conflict. Uploads can wait on the device too, encrypted, and are deleted once sent (changed from the plan, at the request of the Phase 10 brief). Files already on the server are never readable offline.
 5. User logs out: IndexedDB for that user is wiped.

@@ -1,36 +1,39 @@
-This is a [Next.js](https://nextjs.org) project bootstrapped with [`create-next-app`](https://github.com/vercel/next.js/tree/canary/packages/create-next-app).
+# ProDesk (working name)
 
-## Getting Started
+Consulting marketplace + professional office-management platform. One Next.js app serves the website, the PWA and the Windows desktop app ([desktop/](desktop/README.md)).
 
-First, run the development server:
+Planning documents: [docs/](docs/).
 
-```bash
+| Document                                                                                   |                                                                   |
+| ------------------------------------------------------------------------------------------ | ----------------------------------------------------------------- |
+| [Deployment](docs/11-deployment.md)                                                        | Going online, monitoring, backups, updates, emergencies           |
+| [Installation](docs/12-installation.md)                                                    | Web app, Windows program, building the installer, developer setup |
+| [API](docs/10-api.md)                                                                      | Endpoints, errors, roles, data model                              |
+| [Security report](docs/13-security-report.md), [testing report](docs/14-testing-report.md) | What was checked, found, fixed and is still missing               |
+| [Structure](docs/09-project-structure.md), [decisions](docs/06-decisions.md)               | How it is built and why                                           |
+
+## Setup
+
+```powershell
+npm install
+copy .env.example .env   # fill in values
+npm run db:dev           # local database; paste printed URL into .env
+npm run db:deploy        # apply migrations (embedded dev DB: use migrate diff + deploy, not migrate dev)
+$env:ADMIN_EMAIL="you@x.com"; $env:ADMIN_NAME="You"; npm run admin:create   # the only way to create an admin
+npm run db:catalogue     # the starting categories and services
+npm run db:seed          # optional: fictional demo professionals for the public site
 npm run dev
-# or
-yarn dev
-# or
-pnpm dev
-# or
-bun dev
 ```
 
-Open [http://localhost:3000](http://localhost:3000) with your browser to see the result.
+Details, environments and structure: [docs/09-project-structure.md](docs/09-project-structure.md).
 
-You can start editing the page by modifying `app/page.js`. The page auto-updates as you edit the file.
+## Scripts
 
-This project uses [`next/font`](https://nextjs.org/docs/app/building-your-application/optimizing/fonts) to automatically optimize and load [Geist](https://vercel.com/font), a new font family for Vercel.
+`dev`, `build`, `lint`, `format`, `test`, `test:e2e`, `test:perf`, `launch:check`, `db:catalogue`, `admin:create`, `db:dev`, `db:migrate`, `db:deploy`, `db:seed`, `db:generate`.
 
-## Learn More
+## Layout
 
-To learn more about Next.js, take a look at the following resources:
-
-- [Next.js Documentation](https://nextjs.org/docs) - learn about Next.js features and API.
-- [Learn Next.js](https://nextjs.org/learn) - an interactive Next.js tutorial.
-
-You can check out [the Next.js GitHub repository](https://github.com/vercel/next.js) - your feedback and contributions are welcome!
-
-## Deploy on Vercel
-
-The easiest way to deploy your Next.js app is to use the [Vercel Platform](https://vercel.com/new?utm_medium=default-template&filter=next.js&utm_source=create-next-app&utm_campaign=create-next-app-readme) from the creators of Next.js.
-
-Check out our [Next.js deployment documentation](https://nextjs.org/docs/app/building-your-application/deploying) for more details.
+- `src/config` brand and constants (rename the product in `site.js`)
+- `src/server` server-only code: env validation, DB, auth, policy, storage, background jobs, business logic
+- `src/components/ui` design-system primitives; `src/components/layout` shells
+- `/design-system` living style reference (development only)

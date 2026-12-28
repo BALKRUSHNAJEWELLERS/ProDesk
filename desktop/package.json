@@ -1,0 +1,32 @@
+{
+  "name": "prodesk-desktop",
+  "productName": "ProDesk",
+  "version": "1.0.0",
+  "description": "ProDesk practice software for Windows",
+  "author": "ProDesk",
+  "private": true,
+  "type": "module",
+  "main": "src/main.js",
+  "engines": {
+    "node": ">=22.12"
+  },
+  "scripts": {
+    "start": "electron .",
+    "test": "node --test --test-concurrency=1 test/*.test.js",
+    "icons": "node scripts/icons.mjs",
+    "dist": "node scripts/build.mjs"
+  },
+  "dependencies": {
+    "electron-updater": "6.8.11"
+  },
+  "devDependencies": {
+    "electron": "45.8.2",
+    "electron-builder": "26.18.0",
+    "playwright-core": "1.66.1"
+  },
+  "overrides": {
+    "semver@^7.0.0": "7.8.6",
+    "tar": "8.2.1",
+    "minimatch@>=7": "11.0.23"
+  }
+}

@@ -1,0 +1,16 @@
+.git
+.github
+.next
+.env*
+node_modules
+desktop
+docs
+tests
+test-results
+.storage*
+.agents
+.claude
+.windsurf
+src/generated
+deploy
+*.log

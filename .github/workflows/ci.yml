@@ -1,0 +1,104 @@
+name: CI
+on: [push, pull_request]
+permissions: { contents: read }
+concurrency: { group: "ci-${{ github.ref }}", cancel-in-progress: true }
+
+jobs:
+  tests:
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:18
+        env: { POSTGRES_PASSWORD: ci }
+        ports: ["5432:5432"]
+        options: --health-cmd pg_isready --health-interval 5s --health-retries 10
+    env:
+      DATABASE_URL: postgresql://postgres:ci@localhost:5432/postgres
+      SESSION_SECRET: ci-only-secret-ci-only-secret-ci-only-secret
+      APP_URL: http://localhost:3000
+      RUN_DB_TESTS: "1"
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 22, cache: npm }
+      - run: npm ci
+      - run: npm run lint
+      - run: npm run format:check
+      - run: npm run db:deploy
+      - run: npm run db:catalogue
+      - run: npm test
+      - run: npm audit --audit-level=high
+
+  # The whole story in real browsers against the production build, ending with a restored backup
+  journey:
+    runs-on: windows-latest
+    env:
+      SESSION_SECRET: ci-only-secret-ci-only-secret-ci-only-secret
+      APP_URL: http://localhost:3100
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 22, cache: npm }
+      - run: npm ci
+      - run: npm ci
+        working-directory: desktop
+      - run: node node_modules/electron/install.js
+        working-directory: desktop
+      - name: Start PostgreSQL
+        shell: pwsh
+        run: |
+          & "$env:PGBIN\initdb" -D "$env:RUNNER_TEMP\pg" -U postgres -E UTF8 --locale=C --auth=trust
+          & "$env:PGBIN\pg_ctl" -D "$env:RUNNER_TEMP\pg" -o "-p 5499" -l "$env:RUNNER_TEMP\pg.log" -w start
+          "$env:PGBIN" >> $env:GITHUB_PATH
+          & "$env:PGBIN\createdb" -h 127.0.0.1 -p 5499 -U postgres e2e
+      - run: npm run build
+        env: { DATABASE_URL: "postgresql://postgres@127.0.0.1:5499/e2e" }
+      - run: npm run test:e2e
+        env: { E2E_DATABASE_URL: "postgresql://postgres@127.0.0.1:5499/e2e" }
+      - uses: actions/upload-artifact@v4
+        if: failure()
+        with: { name: journey, path: test-results }
+
+  # The images that run in production: do they build, start and answer?
+  images:
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:18
+        env: { POSTGRES_PASSWORD: ci }
+        ports: ["5432:5432"]
+        options: --health-cmd pg_isready --health-interval 5s --health-retries 10
+    env:
+      DATABASE_URL: postgresql://postgres:ci@localhost:5432/postgres
+    steps:
+      - uses: actions/checkout@v4
+      - run: docker build --target tools -t prodesk-tools .
+      - run: docker build --target backup -t prodesk-backup .
+      - run: docker build --target app --build-arg APP_URL=http://localhost:3000 -t prodesk-app .
+      - run: docker run --rm --network host -e DATABASE_URL prodesk-tools
+      - run: docker run --rm prodesk-backup sh -c "pg_dump --version && node --check scripts/backup.mjs"
+      - name: Start and ask
+        run: |
+          docker run -d --name app --network host -e DATABASE_URL -e APP_URL=http://localhost:3000 \
+            -e SESSION_SECRET=ci-only-secret-ci-only-secret-ci-only-secret -e STORAGE_DRIVER=s3 -e S3_BUCKET=none prodesk-app
+          curl --retry 20 --retry-delay 2 --retry-all-errors -fsS http://localhost:3000/api/health || (docker logs app; exit 1)
+          curl -fsS http://localhost:3000/ > /dev/null
+      - name: Check the deployment files
+        run: |
+          cp deploy/.env.example deploy/.env
+          sed -i 's/^DOMAIN=.*/DOMAIN=example.com/; s/^ACME_EMAIL=.*/ACME_EMAIL=ops@example.com/; s/^POSTGRES_PASSWORD=.*/POSTGRES_PASSWORD=ci/' deploy/.env
+          docker compose -f deploy/compose.yml --env-file deploy/.env config -q
+          docker run --rm -e DOMAIN=example.com -e ACME_EMAIL=ops@example.com \
+            -v "$PWD/deploy/Caddyfile:/etc/caddy/Caddyfile:ro" caddy:2 caddy validate --config /etc/caddy/Caddyfile
+
+  desktop:
+    runs-on: windows-latest
+    defaults: { run: { working-directory: desktop } }
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 22, cache: npm, cache-dependency-path: desktop/package-lock.json }
+      - run: npm ci
+      - run: node node_modules/electron/install.js
+      - run: npm test
+      - run: npm audit --audit-level=high

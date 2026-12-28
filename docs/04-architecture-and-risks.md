@@ -98,7 +98,7 @@ Conventions: UUID keys, `createdAt/updatedAt`, soft delete for client-facing rec
 ## 4. Client-specific architecture notes
 
 **PWA**
-- Service worker caches the app shell and public pages; API responses for authenticated data are cached **only** in IndexedDB under the user's key, never in the HTTP cache (`Cache-Control: no-store` on private APIs).
+- Service worker caches only the empty offline page and build files (Phase 10); API responses for authenticated data are cached **only** in IndexedDB under the user's key, never in the HTTP cache (`Cache-Control: no-store` on private APIs).
 - Write queue: `{opId (uuid), type, payload, baseVersion, createdAt}`; server is idempotent on `opId`.
 - Logout and session expiry wipe local stores.
 

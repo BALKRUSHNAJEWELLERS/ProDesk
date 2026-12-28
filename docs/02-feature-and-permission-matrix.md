@@ -66,8 +66,8 @@ Legend: **M** = MVP, **P2** = phase 2 (post-MVP), **F** = future, **–** = not 
 | **PWA specifics** | | | | | |
 | Manifest + install prompt | – | ✔ | – | M | |
 | Service worker app-shell cache | – | ✔ | – | M | |
-| IndexedDB offline read cache | – | ✔ | – | M | Non-sensitive lists only |
-| Offline write queue + sync | – | ✔ | – | M | Tasks, notes; conflict policy defined |
+| IndexedDB offline read cache | – | ✔ | – | M | Lists only, encrypted; no files, messages or notes |
+| Offline write queue + sync | – | ✔ | – | M | Tasks, checklists, notes, uploads; conflicts are shown to the person |
 | Web push | – | ✔ | – | P2 | iOS limits apply |
 | **Desktop specifics** | | | | | |
 | NSIS EXE installer (Electron Builder) | – | – | ✔ | M | |

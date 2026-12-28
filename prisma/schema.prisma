@@ -1,0 +1,1191 @@
+// Core domain schema. Convention: UUID keys; every tenant-owned table carries workspaceId.
+
+generator client {
+  provider = "prisma-client"
+  output   = "../src/generated/prisma"
+}
+
+datasource db {
+  provider = "postgresql"
+}
+
+enum UserRole {
+  CLIENT
+  CHARTERED_ACCOUNTANT
+  ACCOUNTANT
+  ADVOCATE
+  TAX_CONSULTANT
+  COMPANY_SECRETARY
+  LAWYER
+  BUSINESS_CONSULTANT
+  FINANCIAL_ADVISOR
+  OTHER_PROFESSIONAL
+  SUPER_ADMIN
+}
+
+enum Profession {
+  CHARTERED_ACCOUNTANT
+  ACCOUNTANT
+  ADVOCATE
+  TAX_CONSULTANT
+  COMPANY_SECRETARY
+  LAWYER
+  BUSINESS_CONSULTANT
+  FINANCIAL_ADVISOR
+  OTHER_PROFESSIONAL
+}
+
+enum UserStatus {
+  PENDING_VERIFICATION
+  ACTIVE
+  SUSPENDED
+}
+
+enum WorkspaceType {
+  SOLO
+  FIRM
+}
+
+// OWNER: everything. MANAGER: all client work. STAFF: client work (optionally only assigned clients). VIEWER: read-only.
+enum WorkspaceRole {
+  OWNER
+  MANAGER
+  STAFF
+  VIEWER
+}
+
+enum AuthTokenType {
+  VERIFY_EMAIL
+  RESET_PASSWORD
+}
+
+enum VerificationStatus {
+  PENDING
+  UNDER_REVIEW
+  MORE_INFO_REQUESTED
+  APPROVED
+  REJECTED
+}
+
+enum ListingMode {
+  STANDARD
+  INFORMATIONAL // no promotion or ratings (e.g. advocates, pending legal opinion)
+}
+
+// PENDING -> ACCEPTED | DECLINED | CANCELLED; ACCEPTED -> COMPLETED | NO_SHOW | CANCELLED
+enum ConsultationStatus {
+  PENDING
+  ACCEPTED
+  DECLINED
+  CANCELLED
+  COMPLETED
+  NO_SHOW
+}
+
+enum BookingParty {
+  CLIENT
+  PROFESSIONAL
+}
+
+// OPEN -> IN_PROGRESS (client chose a professional) -> COMPLETED; CANCELLED from OPEN or IN_PROGRESS
+enum ServiceRequestStatus {
+  OPEN
+  IN_PROGRESS
+  COMPLETED
+  CANCELLED
+}
+
+enum ServiceOfferStatus {
+  PENDING
+  CHOSEN
+  NOT_CHOSEN
+  WITHDRAWN
+}
+
+enum ClientStatus {
+  ACTIVE
+  ARCHIVED
+}
+
+enum AppointmentStatus {
+  SCHEDULED
+  COMPLETED
+  CANCELLED
+  NO_SHOW
+}
+
+enum AppointmentMode {
+  VIDEO
+  IN_PERSON
+  PHONE
+}
+
+enum FileStatus {
+  PENDING_UPLOAD
+  READY
+  REJECTED
+}
+
+enum DocumentRequestStatus {
+  OPEN
+  FULFILLED
+  CANCELLED
+}
+
+enum DocumentCategory {
+  PAN
+  AADHAAR
+  BANK_STATEMENT
+  GST
+  BUSINESS_REGISTRATION
+  INVOICE
+  TAX
+  LEGAL
+  FINANCIAL_STATEMENT
+  OTHER
+}
+
+// Documents supplied by or for a client are reviewed; the practice's own files are NOT_REQUIRED.
+enum DocumentReviewStatus {
+  NOT_REQUIRED
+  PENDING
+  APPROVED
+  REJECTED
+}
+
+enum DeliveryChannel {
+  EMAIL
+  PUSH
+}
+
+// PENDING -> SENT | FAILED (gave up after retries) | SKIPPED (already read, switched off, or too late to matter)
+enum DeliveryStatus {
+  PENDING
+  SENT
+  FAILED
+  SKIPPED
+}
+
+enum TaskStatus {
+  TODO
+  IN_PROGRESS
+  WAITING_ON_CLIENT
+  DONE
+}
+
+enum TaskPriority {
+  LOW
+  MEDIUM
+  HIGH
+}
+
+// Next occurrence is created when the current one is completed
+enum TaskRecurrence {
+  WEEKLY
+  MONTHLY
+  QUARTERLY
+  HALF_YEARLY
+  YEARLY
+}
+
+enum OfferingStatus {
+  ACTIVE
+  PAUSED
+  ARCHIVED
+}
+
+enum EngagementStatus {
+  NOT_STARTED
+  IN_PROGRESS
+  ON_HOLD
+  COMPLETED
+  CANCELLED
+}
+
+enum ItrEnquiryStatus {
+  NEW
+  ASSIGNED
+  CONTACTED
+  CLOSED
+}
+
+enum BillingInterval {
+  MONTHLY
+  ANNUAL
+}
+
+enum SubscriptionStatus {
+  ACTIVE
+  PAST_DUE
+  EXPIRED
+}
+
+// MANUAL: given by an administrator, nothing charged. GATEWAY: paid through a payment provider.
+enum SubscriptionSource {
+  MANUAL
+  GATEWAY
+}
+
+// ===== Identity =====
+
+model User {
+  id              String     @id @default(uuid())
+  email           String     @unique
+  name            String
+  phone           String?
+  passwordHash    String
+  role            UserRole   @default(CLIENT)
+  status          UserStatus @default(PENDING_VERIFICATION)
+  emailVerifiedAt DateTime?
+  failedLogins    Int        @default(0)
+  lockedUntil     DateTime?
+  createdAt       DateTime   @default(now())
+  updatedAt       DateTime   @updatedAt
+
+  sessions            Session[]
+  authTokens          AuthToken[]
+  memberships         Membership[]
+  auditLogs           AuditLog[]
+  professionalProfile ProfessionalProfile?
+  clientProfile       ClientProfile?
+  clientRecords       ClientRecord[]        @relation("ClientAccount")
+  notifications       Notification[]
+  messages            Message[]
+  uploadedFiles       StoredFile[]
+  consultationsMade   ConsultationRequest[]
+  itrEnquiries        ItrEnquiry[]
+  serviceRequests     ServiceRequest[]
+
+  notificationSetting NotificationSetting?
+  pushSubscriptions   PushSubscription[]
+  conversationReads   ConversationRead[]
+
+  @@map("users")
+}
+
+model Session {
+  id         String   @id @default(uuid())
+  tokenHash  String   @unique
+  userId     String
+  user       User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  userAgent  String?
+  ip         String?
+  createdAt  DateTime @default(now())
+  lastUsedAt DateTime @default(now())
+  expiresAt  DateTime
+
+  @@index([userId])
+  @@index([expiresAt])
+  @@map("sessions")
+}
+
+// Single-use tokens for email verification and password reset. Only the hash is stored.
+model AuthToken {
+  id        String        @id @default(uuid())
+  userId    String
+  user      User          @relation(fields: [userId], references: [id], onDelete: Cascade)
+  type      AuthTokenType
+  tokenHash String        @unique
+  expiresAt DateTime
+  usedAt    DateTime?
+  createdAt DateTime      @default(now())
+
+  @@index([userId, type])
+  @@map("auth_tokens")
+}
+
+// ===== Tenancy =====
+
+model Workspace {
+  id        String        @id @default(uuid())
+  name      String
+  type      WorkspaceType @default(SOLO)
+  createdAt DateTime      @default(now())
+  updatedAt DateTime      @updatedAt
+
+  memberships         Membership[]
+  professionalProfile ProfessionalProfile?
+  services            WorkspaceService[]
+  clientRecords       ClientRecord[]
+  documents           Document[]
+  documentRequests    DocumentRequest[]
+  tasks               Task[]
+  taskTemplates       TaskTemplate[]
+  appointments        Appointment[]
+  conversations       Conversation[]
+  activityLogs        ActivityLog[]
+  consultations       ConsultationRequest[]
+  itrEnquiries        ItrEnquiry[]
+  files               StoredFile[]
+  auditLogs           AuditLog[]
+  serviceOffers       ServiceOffer[]
+  clientNotes         ClientNote[]
+  clientServices      ClientService[]
+  workflows           Workflow[]
+  subscription        Subscription?
+  subscriptionEvents  SubscriptionEvent[]
+
+  documentComments DocumentComment[]
+
+  @@map("workspaces")
+}
+
+model Membership {
+  id                 String        @id @default(uuid())
+  userId             String
+  workspaceId        String
+  role               WorkspaceRole @default(STAFF)
+  // When true, only clients assigned to this member are visible
+  restrictToAssigned Boolean       @default(false)
+  createdAt          DateTime      @default(now())
+  user               User          @relation(fields: [userId], references: [id], onDelete: Cascade)
+  workspace          Workspace     @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+
+  @@unique([userId, workspaceId])
+  @@index([workspaceId])
+  @@map("memberships")
+}
+
+// ===== Professionals =====
+
+model ProfessionalProfile {
+  id                  String     @id @default(uuid())
+  userId              String     @unique
+  workspaceId         String     @unique
+  slug                String     @unique
+  profession          Profession
+  headline            String?
+  bio                 String?
+  city                String?
+  state               String?
+  experienceYears     Int?
+  languages           String[]
+  feeFrom             Int? // INR, indicative
+  registrationBody    String? // e.g. ICAI, ICSI, Bar Council of Gujarat (as declared at sign-up)
+  registrationNumber  String?
+  qualifications      String[] // e.g. "B.Com", "ACA", "LLB"
+  expertise           String[] // free-form tags, e.g. "GST", "Startup compliance"
+  // Public avatar: a READY stored_files row with purpose "profile-photo" (image types only)
+  photoFileId         String?    @unique
+  acceptingClients    Boolean    @default(true)
+  availabilityNote    String? // e.g. "Usually replies within a day"
+  consultationMinutes Int        @default(30) // length of one bookable slot
+  // Publicly listed only when the owner opts in AND verification is APPROVED
+  isListed            Boolean    @default(false)
+  createdAt           DateTime   @default(now())
+  updatedAt           DateTime   @updatedAt
+  user                User       @relation(fields: [userId], references: [id], onDelete: Cascade)
+  workspace           Workspace  @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+
+  verifications VerificationSubmission[]
+  availability  AvailabilityRule[]
+  timeOff       TimeOff[]
+
+  @@index([profession, city])
+  @@index([isListed, acceptingClients])
+  @@map("professional_profiles")
+}
+
+// Weekly bookable hours, in minutes from midnight India time (Asia/Kolkata has no daylight saving).
+model AvailabilityRule {
+  id        String              @id @default(uuid())
+  profileId String
+  weekday   Int // 0 = Sunday
+  startMin  Int
+  endMin    Int
+  profile   ProfessionalProfile @relation(fields: [profileId], references: [id], onDelete: Cascade)
+
+  @@index([profileId, weekday])
+  @@index([weekday])
+  @@map("availability_rules")
+}
+
+// A period in which nothing can be booked (leave, holidays, a half day). The note is private.
+model TimeOff {
+  id        String              @id @default(uuid())
+  profileId String
+  startsAt  DateTime
+  endsAt    DateTime
+  note      String?
+  createdAt DateTime            @default(now())
+  profile   ProfessionalProfile @relation(fields: [profileId], references: [id], onDelete: Cascade)
+
+  @@index([profileId, endsAt])
+  @@map("time_off")
+}
+
+model VerificationSubmission {
+  id                 String                 @id @default(uuid())
+  profileId          String
+  profile            ProfessionalProfile    @relation(fields: [profileId], references: [id], onDelete: Cascade)
+  status             VerificationStatus     @default(PENDING)
+  registrationBody   String // e.g. ICAI, Bar Council of Gujarat, ICSI
+  registrationNumber String
+  // As claimed when submitting; the profile can be edited afterwards
+  qualifications     String[]
+  // What the reviewer confirmed: QUALIFICATIONS, REGISTRATION, DOCUMENTS
+  checks             String[]
+  submittedAt        DateTime               @default(now())
+  decidedAt          DateTime?
+  decidedById        String?
+  decisionNote       String?
+  documents          VerificationDocument[]
+
+  @@index([status, submittedAt])
+  @@index([profileId])
+  @@map("verification_submissions")
+}
+
+model VerificationDocument {
+  id           String                 @id @default(uuid())
+  submissionId String
+  fileId       String                 @unique
+  label        String
+  submission   VerificationSubmission @relation(fields: [submissionId], references: [id], onDelete: Cascade)
+  file         StoredFile             @relation(fields: [fileId], references: [id])
+
+  @@index([submissionId])
+  @@map("verification_documents")
+}
+
+// ===== Catalogue =====
+
+model Category {
+  id          String      @id @default(uuid())
+  slug        String      @unique
+  name        String
+  description String?
+  listingMode ListingMode @default(STANDARD)
+  sortOrder   Int         @default(0)
+  isActive    Boolean     @default(true)
+  services    Service[]
+
+  @@map("categories")
+}
+
+// Platform-wide service catalogue (admin-managed)
+model Service {
+  id         String   @id @default(uuid())
+  categoryId String
+  slug       String   @unique
+  name       String
+  summary    String?
+  isActive   Boolean  @default(true)
+  category   Category @relation(fields: [categoryId], references: [id])
+
+  offerings       WorkspaceService[]
+  consultations   ConsultationRequest[]
+  serviceRequests ServiceRequest[]
+
+  @@index([categoryId])
+  @@map("services")
+}
+
+// What a workspace offers (tenant-owned)
+model WorkspaceService {
+  id           String          @id @default(uuid())
+  workspaceId  String
+  serviceId    String? // null = the practice's own service, never publicly listed
+  name         String? // required for own services; overrides the catalogue name inside the workspace
+  description  String?
+  priceFrom    Int?
+  deliverables String[]
+  status       OfferingStatus  @default(ACTIVE)
+  templateId   String? // workflow offered when the service is assigned to a client
+  isListed     Boolean         @default(true)
+  workspace    Workspace       @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+  service      Service?        @relation(fields: [serviceId], references: [id])
+  template     TaskTemplate?   @relation(fields: [templateId], references: [id], onDelete: SetNull)
+  engagements  ClientService[]
+
+  @@unique([workspaceId, serviceId])
+  @@map("workspace_services")
+}
+
+// ===== Clients =====
+
+// A client's own account profile, independent of any workspace
+model ClientProfile {
+  id           String  @id @default(uuid())
+  userId       String  @unique
+  businessName String?
+  businessType String?
+  city         String?
+  state        String?
+  user         User    @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@map("client_profiles")
+}
+
+// A workspace's record of a client. May or may not be linked to a platform account.
+model ClientRecord {
+  id            String       @id @default(uuid())
+  workspaceId   String
+  clientUserId  String?
+  displayName   String
+  contactPerson String?
+  businessName  String?
+  type          String? // Individual, Proprietorship, LLP, Company...
+  address       String?
+  pan           String? // sensitive: masked in every response, revealed only through the audited endpoint
+  gstin         String?
+  email         String?
+  phone         String?
+  tags          String[]
+  notes         String? // internal only, never shown to the client
+  status        ClientStatus @default(ACTIVE)
+  createdById   String?
+  createdAt     DateTime     @default(now())
+  updatedAt     DateTime     @updatedAt
+  workspace     Workspace    @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+  clientUser    User?        @relation("ClientAccount", fields: [clientUserId], references: [id], onDelete: SetNull)
+
+  assignments      ClientAssignment[]
+  documents        Document[]
+  documentRequests DocumentRequest[]
+  tasks            Task[]
+  appointments     Appointment[]
+  conversations    Conversation[]
+  consultations    ConsultationRequest[]
+  activity         ActivityLog[]
+  serviceOffers    ServiceOffer[]
+  clientNotes      ClientNote[]
+  engagements      ClientService[]
+  workflows        Workflow[]
+
+  @@unique([workspaceId, clientUserId])
+  @@index([workspaceId, status])
+  @@index([workspaceId, displayName])
+  @@index([workspaceId, gstin])
+  @@index([clientUserId])
+  @@map("client_records")
+}
+
+// Which staff member looks after which client (many-to-many)
+model ClientAssignment {
+  id             String       @id @default(uuid())
+  workspaceId    String
+  clientRecordId String
+  userId         String
+  createdAt      DateTime     @default(now())
+  clientRecord   ClientRecord @relation(fields: [clientRecordId], references: [id], onDelete: Cascade)
+
+  @@unique([clientRecordId, userId])
+  @@index([workspaceId, userId])
+  @@map("client_assignments")
+}
+
+model ConsultationRequest {
+  id               String             @id @default(uuid())
+  workspaceId      String // targeted workspace; same request may go to several (shared groupId)
+  groupId          String             @default(uuid())
+  clientUserId     String
+  serviceId        String?
+  message          String?
+  startsAt         DateTime? // requested slot while PENDING, confirmed time once ACCEPTED; null = time to be agreed
+  endsAt           DateTime?
+  mode             AppointmentMode    @default(VIDEO)
+  feeQuoted        Int? // INR fee published when the request was made; null = not published
+  // An open reschedule proposal. The current time stays in force until the other party accepts.
+  proposedStartsAt DateTime?
+  proposedEndsAt   DateTime?
+  proposedBy       BookingParty?
+  responseNote     String? // reason given when declining, cancelling or proposing another time
+  appointmentId    String?            @unique
+  status           ConsultationStatus @default(PENDING)
+  clientRecordId   String?
+  respondedAt      DateTime?
+  createdAt        DateTime           @default(now())
+  workspace        Workspace          @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+  clientUser       User               @relation(fields: [clientUserId], references: [id], onDelete: Cascade)
+  service          Service?           @relation(fields: [serviceId], references: [id])
+  clientRecord     ClientRecord?      @relation(fields: [clientRecordId], references: [id], onDelete: SetNull)
+  appointment      Appointment?       @relation(fields: [appointmentId], references: [id], onDelete: SetNull)
+
+  @@unique([groupId, workspaceId])
+  @@index([workspaceId, status, createdAt])
+  @@index([clientUserId, createdAt])
+  @@map("consultation_requests")
+}
+
+// A client's described requirement. Verified professionals of the requested profession can accept it with
+// their terms (ServiceOffer); the client then chooses one.
+model ServiceRequest {
+  id           String               @id @default(uuid())
+  clientUserId String
+  profession   Profession
+  serviceId    String?
+  title        String
+  description  String
+  city         String?
+  budgetMax    Int? // INR
+  neededBy     DateTime?
+  status       ServiceRequestStatus @default(OPEN)
+  createdAt    DateTime             @default(now())
+  closedAt     DateTime?
+  clientUser   User                 @relation(fields: [clientUserId], references: [id], onDelete: Cascade)
+  service      Service?             @relation(fields: [serviceId], references: [id])
+  offers       ServiceOffer[]
+
+  @@index([status, profession, createdAt])
+  @@index([clientUserId, createdAt])
+  @@map("service_requests")
+}
+
+model ServiceOffer {
+  id             String             @id @default(uuid())
+  requestId      String
+  workspaceId    String
+  message        String
+  fee            Int? // INR
+  status         ServiceOfferStatus @default(PENDING)
+  clientRecordId String?
+  createdAt      DateTime           @default(now())
+  updatedAt      DateTime           @updatedAt
+  request        ServiceRequest     @relation(fields: [requestId], references: [id], onDelete: Cascade)
+  workspace      Workspace          @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+  clientRecord   ClientRecord?      @relation(fields: [clientRecordId], references: [id], onDelete: SetNull)
+
+  @@unique([requestId, workspaceId])
+  @@index([workspaceId, status])
+  @@map("service_offers")
+}
+
+// ===== Files and documents =====
+
+// Metadata only. Content lives in object storage under storageKey.
+model StoredFile {
+  id          String     @id @default(uuid())
+  workspaceId String?
+  uploaderId  String
+  storageKey  String     @unique
+  filename    String
+  mimeType    String
+  sizeBytes   Int
+  sha256      String?
+  status      FileStatus @default(PENDING_UPLOAD)
+  purpose     String // document | verification
+  createdAt   DateTime   @default(now())
+  workspace   Workspace? @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+  uploader    User       @relation(fields: [uploaderId], references: [id])
+
+  version      DocumentVersion?
+  verification VerificationDocument?
+
+  @@index([workspaceId])
+  @@index([uploaderId])
+  @@index([status, createdAt])
+  @@map("stored_files")
+}
+
+model Document {
+  id               String               @id @default(uuid())
+  workspaceId      String
+  clientRecordId   String?
+  name             String
+  folder           String?
+  category         DocumentCategory     @default(OTHER)
+  sharedWithClient Boolean              @default(false)
+  reviewStatus     DocumentReviewStatus @default(NOT_REQUIRED)
+  reviewNote       String? // why it was rejected; shown to the client
+  reviewedById     String?
+  reviewedAt       DateTime?
+  createdById      String
+  createdAt        DateTime             @default(now())
+  updatedAt        DateTime             @updatedAt
+  deletedAt        DateTime?
+  workspace        Workspace            @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+  clientRecord     ClientRecord?        @relation(fields: [clientRecordId], references: [id], onDelete: SetNull)
+
+  versions DocumentVersion[]
+  fulfils  DocumentRequest[] @relation("FulfilledBy")
+  comments DocumentComment[]
+
+  @@index([workspaceId, clientRecordId])
+  @@index([workspaceId, reviewStatus])
+  @@index([workspaceId, folder])
+  @@map("documents")
+}
+
+model DocumentVersion {
+  id          String     @id @default(uuid())
+  documentId  String
+  fileId      String     @unique // an upload can be attached only once
+  version     Int
+  createdById String
+  createdAt   DateTime   @default(now())
+  document    Document   @relation(fields: [documentId], references: [id], onDelete: Cascade)
+  file        StoredFile @relation(fields: [fileId], references: [id])
+
+  @@unique([documentId, version])
+  @@map("document_versions")
+}
+
+model DocumentComment {
+  id            String    @id @default(uuid())
+  workspaceId   String
+  documentId    String
+  authorId      String
+  body          String
+  clientVisible Boolean   @default(false) // false = team only
+  createdAt     DateTime  @default(now())
+  workspace     Workspace @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+  document      Document  @relation(fields: [documentId], references: [id], onDelete: Cascade)
+
+  @@index([documentId, createdAt])
+  @@index([workspaceId])
+  @@map("document_comments")
+}
+
+model DocumentRequest {
+  id             String                @id @default(uuid())
+  workspaceId    String
+  clientRecordId String
+  title          String
+  description    String?
+  category       DocumentCategory      @default(OTHER)
+  dueAt          DateTime?
+  status         DocumentRequestStatus @default(OPEN)
+  fulfilledById  String?
+  createdById    String
+  createdAt      DateTime              @default(now())
+  fulfilledAt    DateTime?
+  workflowId     String?
+  position       Int                   @default(0)
+  workspace      Workspace             @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+  clientRecord   ClientRecord          @relation(fields: [clientRecordId], references: [id], onDelete: Cascade)
+  workflow       Workflow?             @relation(fields: [workflowId], references: [id], onDelete: SetNull)
+  fulfilledBy    Document?             @relation("FulfilledBy", fields: [fulfilledById], references: [id], onDelete: SetNull)
+
+  @@index([workspaceId, status, dueAt])
+  @@index([clientRecordId])
+  @@index([workflowId])
+  @@map("document_requests")
+}
+
+// ===== Work management =====
+
+model Task {
+  id              String          @id @default(uuid())
+  workspaceId     String
+  clientRecordId  String?
+  templateId      String?
+  title           String
+  description     String?
+  status          TaskStatus      @default(TODO)
+  priority        TaskPriority    @default(MEDIUM)
+  dueAt           DateTime?
+  assigneeId      String?
+  clientVisible   Boolean         @default(false)
+  createdById     String
+  createdAt       DateTime        @default(now())
+  updatedAt       DateTime        @updatedAt
+  completedAt     DateTime?
+  checklist       Json? // [{ title, done }]
+  notifyClient    Boolean         @default(false) // tell the client when this is completed
+  position        Int             @default(0) // order inside a workflow
+  workflowId      String?
+  clientServiceId String?
+  recurrence      TaskRecurrence?
+  recurAnchor     DateTime? // first due date; keeps month-end dates from drifting
+  recurUntil      DateTime?
+  nextTaskId      String?         @unique // set once the next occurrence exists, so completing twice cannot duplicate it
+  workspace       Workspace       @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+  clientRecord    ClientRecord?   @relation(fields: [clientRecordId], references: [id], onDelete: SetNull)
+  template        TaskTemplate?   @relation(fields: [templateId], references: [id], onDelete: SetNull)
+  workflow        Workflow?       @relation(fields: [workflowId], references: [id], onDelete: SetNull)
+  clientService   ClientService?  @relation(fields: [clientServiceId], references: [id], onDelete: SetNull)
+  nextTask        Task?           @relation("Occurrence", fields: [nextTaskId], references: [id], onDelete: SetNull)
+  previousTask    Task?           @relation("Occurrence")
+
+  @@index([workspaceId, status, dueAt])
+  @@index([workspaceId, dueAt])
+  @@index([workspaceId, assigneeId])
+  @@index([clientRecordId])
+  @@index([workflowId])
+  @@index([clientServiceId])
+  @@map("tasks")
+}
+
+// Internal, dated notes on a client. Never shown to the client.
+model ClientNote {
+  id             String       @id @default(uuid())
+  workspaceId    String
+  clientRecordId String
+  authorId       String
+  body           String
+  createdAt      DateTime     @default(now())
+  updatedAt      DateTime     @updatedAt
+  workspace      Workspace    @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+  clientRecord   ClientRecord @relation(fields: [clientRecordId], references: [id], onDelete: Cascade)
+
+  @@index([clientRecordId, createdAt])
+  @@map("client_notes")
+}
+
+// A service being provided to a client. Name, fee and deliverables are copied so later changes to the
+// practice's price list do not rewrite agreed work.
+model ClientService {
+  id                 String            @id @default(uuid())
+  workspaceId        String
+  clientRecordId     String
+  workspaceServiceId String?
+  name               String
+  fee                Int? // INR
+  deliverables       Json // [{ title, done }]
+  status             EngagementStatus  @default(NOT_STARTED)
+  dueAt              DateTime?
+  createdById        String
+  createdAt          DateTime          @default(now())
+  updatedAt          DateTime          @updatedAt
+  completedAt        DateTime?
+  workspace          Workspace         @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+  clientRecord       ClientRecord      @relation(fields: [clientRecordId], references: [id], onDelete: Cascade)
+  offering           WorkspaceService? @relation(fields: [workspaceServiceId], references: [id], onDelete: SetNull)
+  tasks              Task[]
+  workflows          Workflow[]
+
+  @@index([clientRecordId])
+  @@index([workspaceId, status])
+  @@map("client_services")
+}
+
+// One run of a template for one client: groups its tasks and document requests.
+model Workflow {
+  id               String            @id @default(uuid())
+  workspaceId      String
+  clientRecordId   String
+  templateId       String?
+  clientServiceId  String?
+  name             String
+  createdById      String
+  createdAt        DateTime          @default(now())
+  workspace        Workspace         @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+  clientRecord     ClientRecord      @relation(fields: [clientRecordId], references: [id], onDelete: Cascade)
+  template         TaskTemplate?     @relation(fields: [templateId], references: [id], onDelete: SetNull)
+  clientService    ClientService?    @relation(fields: [clientServiceId], references: [id], onDelete: SetNull)
+  tasks            Task[]
+  documentRequests DocumentRequest[]
+
+  @@index([clientRecordId])
+  @@index([workspaceId, createdAt])
+  @@map("workflows")
+}
+
+// items: [{ kind: TASK | DOCUMENT_REQUEST, title, description?, offsetDays?, priority?, checklist?, clientVisible?,
+// notifyClient? }]. Older rows have no kind, which means TASK.
+model TaskTemplate {
+  id          String             @id @default(uuid())
+  workspaceId String
+  name        String
+  description String?
+  items       Json
+  createdById String
+  createdAt   DateTime           @default(now())
+  workspace   Workspace          @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+  tasks       Task[]
+  workflows   Workflow[]
+  offerings   WorkspaceService[]
+
+  @@unique([workspaceId, name])
+  @@map("task_templates")
+}
+
+model Appointment {
+  id               String               @id @default(uuid())
+  workspaceId      String
+  clientRecordId   String?
+  assigneeId       String
+  title            String
+  startsAt         DateTime
+  endsAt           DateTime
+  mode             AppointmentMode      @default(VIDEO)
+  meetingLink      String?
+  location         String?
+  status           AppointmentStatus    @default(SCHEDULED)
+  notes            String? // internal only, never shown to the client
+  cancelReason     String? // shown to the other side
+  // A new time the client asked for. The current time stays in force until the practice accepts.
+  proposedStartsAt DateTime?
+  proposedEndsAt   DateTime?
+  proposalNote     String?
+  timeSetAt        DateTime             @default(now()) // when the current time was agreed; reminders due before it are pointless
+  createdById      String
+  createdAt        DateTime             @default(now())
+  workspace        Workspace            @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+  clientRecord     ClientRecord?        @relation(fields: [clientRecordId], references: [id], onDelete: SetNull)
+  consultation     ConsultationRequest?
+
+  @@index([workspaceId, startsAt])
+  @@index([assigneeId, startsAt])
+  @@index([clientRecordId])
+  @@index([status, startsAt])
+  @@map("appointments")
+}
+
+// ===== Communication =====
+
+model Conversation {
+  id             String             @id @default(uuid())
+  workspaceId    String
+  clientRecordId String
+  subject        String?
+  lastMessageAt  DateTime           @default(now())
+  createdAt      DateTime           @default(now())
+  workspace      Workspace          @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+  clientRecord   ClientRecord       @relation(fields: [clientRecordId], references: [id], onDelete: Cascade)
+  messages       Message[]
+  reads          ConversationRead[]
+
+  @@index([workspaceId, lastMessageAt])
+  @@index([clientRecordId])
+  @@map("conversations")
+}
+
+model Message {
+  id             String       @id @default(uuid())
+  conversationId String
+  senderId       String
+  body           String
+  createdAt      DateTime     @default(now())
+  conversation   Conversation @relation(fields: [conversationId], references: [id], onDelete: Cascade)
+  sender         User         @relation(fields: [senderId], references: [id])
+
+  @@index([conversationId, createdAt])
+  @@map("messages")
+}
+
+// How far each person has read a conversation
+model ConversationRead {
+  conversationId String
+  userId         String
+  lastReadAt     DateTime
+  conversation   Conversation @relation(fields: [conversationId], references: [id], onDelete: Cascade)
+  user           User         @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@id([conversationId, userId])
+  @@index([userId])
+  @@map("conversation_reads")
+}
+
+model Notification {
+  id         String                 @id @default(uuid())
+  userId     String
+  type       String
+  title      String
+  body       String?
+  link       String?
+  dedupeKey  String?                @unique // reminders: the same one is never created twice
+  readAt     DateTime?
+  createdAt  DateTime               @default(now())
+  user       User                   @relation(fields: [userId], references: [id], onDelete: Cascade)
+  deliveries NotificationDelivery[]
+
+  @@index([userId, readAt, createdAt])
+  @@map("notifications")
+}
+
+// Outbox: one row per email or per device push. Written together with the notification and sent by the background
+// runner (src/server/jobs), so a slow or failing provider never affects the request that caused it.
+model NotificationDelivery {
+  id             String            @id @default(uuid())
+  notificationId String
+  channel        DeliveryChannel
+  subscriptionId String?
+  status         DeliveryStatus    @default(PENDING)
+  attempts       Int               @default(0)
+  nextAttemptAt  DateTime          @default(now())
+  expiresAt      DateTime // pointless after this
+  lastError      String?
+  sentAt         DateTime?
+  createdAt      DateTime          @default(now())
+  notification   Notification      @relation(fields: [notificationId], references: [id], onDelete: Cascade)
+  subscription   PushSubscription? @relation(fields: [subscriptionId], references: [id], onDelete: Cascade)
+
+  @@index([status, nextAttemptAt])
+  @@index([notificationId])
+  @@index([subscriptionId])
+  @@map("notification_deliveries")
+}
+
+// One browser or installed app that agreed to receive push messages
+model PushSubscription {
+  id         String                 @id @default(uuid())
+  userId     String
+  endpoint   String                 @unique
+  p256dh     String
+  auth       String
+  userAgent  String?
+  createdAt  DateTime               @default(now())
+  user       User                   @relation(fields: [userId], references: [id], onDelete: Cascade)
+  deliveries NotificationDelivery[]
+
+  @@index([userId])
+  @@map("push_subscriptions")
+}
+
+// Personal choices. No row = the defaults below. In-app notifications are always on.
+model NotificationSetting {
+  userId          String   @id
+  emailOff        String[] // categories, see src/lib/notifications.js
+  pushOff         String[]
+  reminderMinutes Int[]    @default([1440, 60]) // before an appointment
+  updatedAt       DateTime @updatedAt
+  user            User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@map("notification_settings")
+}
+
+// Workspace-visible business activity feed. Distinct from AuditLog (security trail).
+model ActivityLog {
+  id             String        @id @default(uuid())
+  workspaceId    String
+  actorId        String?
+  clientRecordId String?
+  verb           String // e.g. task.created
+  entityType     String
+  entityId       String?
+  summary        String
+  createdAt      DateTime      @default(now())
+  workspace      Workspace     @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+  clientRecord   ClientRecord? @relation(fields: [clientRecordId], references: [id], onDelete: SetNull)
+
+  @@index([workspaceId, createdAt])
+  @@index([clientRecordId, createdAt])
+  @@map("activity_logs")
+}
+
+// Lead from the public ITR enquiry form; routed to a workspace or left in the admin pool
+// Interest in ITR filing. No return is prepared or filed, and no tax data is collected.
+model ItrEnquiry {
+  id            String           @id @default(uuid())
+  workspaceId   String?
+  clientUserId  String?
+  name          String
+  email         String
+  phone         String?
+  financialYear String // e.g. 2025-26
+  incomeSources String[]
+  message       String?
+  // When the person agreed to be contacted and to have their details passed to a professional
+  consentAt     DateTime?
+  status        ItrEnquiryStatus @default(NEW)
+  adminNote     String?
+  createdAt     DateTime         @default(now())
+  updatedAt     DateTime         @default(now()) @updatedAt
+  workspace     Workspace?       @relation(fields: [workspaceId], references: [id], onDelete: SetNull)
+  clientUser    User?            @relation(fields: [clientUserId], references: [id], onDelete: SetNull)
+
+  @@index([workspaceId, status, createdAt])
+  @@index([status, createdAt])
+  @@map("itr_enquiries")
+}
+
+// ===== Platform =====
+
+// Append-only security/audit trail. Never store secrets or document contents here.
+model AuditLog {
+  id          String     @id @default(uuid())
+  at          DateTime   @default(now())
+  actorId     String?
+  actor       User?      @relation(fields: [actorId], references: [id], onDelete: SetNull)
+  workspaceId String?
+  workspace   Workspace? @relation(fields: [workspaceId], references: [id], onDelete: SetNull)
+  action      String
+  resource    String?
+  outcome     String // allow | deny | error
+  ip          String?
+  userAgent   String?
+  meta        Json?
+
+  @@index([actorId, at])
+  @@index([workspaceId, at])
+  @@index([action, at])
+  @@index([at])
+  @@map("audit_logs")
+}
+
+model RateLimitBucket {
+  key         String   @id
+  count       Int
+  windowStart DateTime
+
+  @@map("rate_limit_buckets")
+}
+
+// ===== Platform settings, plans and subscriptions =====
+
+// Only settings an administrator has changed; defaults and rules are in src/config/platform-settings.js
+model PlatformSetting {
+  key         String   @id
+  value       Json
+  updatedAt   DateTime @updatedAt
+  updatedById String?
+
+  @@map("platform_settings")
+}
+
+// null limit = unlimited. null price = not on sale. Prices are in paise (1/100 rupee).
+model Plan {
+  id           String  @id // "free", "practice"...
+  name         String
+  description  String
+  rank         Int     @unique // moving to a higher rank is an upgrade
+  monthlyPaise Int?
+  annualPaise  Int?
+  maxMembers   Int?
+  maxStorageMb Int?
+  maxClients   Int?
+  isActive     Boolean @default(true)
+
+  subscriptions Subscription[] @relation("CurrentPlan")
+  scheduled     Subscription[] @relation("ScheduledPlan")
+
+  @@map("plans")
+}
+
+// A practice without a row is on the free plan.
+model Subscription {
+  id                    String             @id @default(uuid())
+  workspaceId           String             @unique
+  planId                String
+  status                SubscriptionStatus @default(ACTIVE)
+  source                SubscriptionSource
+  interval              BillingInterval? // null: not billed
+  // Renewal dates are counted from here, so 31 January renews on 28 February and then on 31 March
+  anchorAt              DateTime
+  currentPeriodStart    DateTime
+  currentPeriodEnd      DateTime? // null: no end date (only MANUAL)
+  cancelAtPeriodEnd     Boolean            @default(false)
+  scheduledPlanId       String? // a downgrade takes effect at the next renewal
+  scheduledInterval     BillingInterval?
+  gateway               String?
+  gatewaySubscriptionId String?            @unique
+  createdAt             DateTime           @default(now())
+  updatedAt             DateTime           @updatedAt
+  workspace             Workspace          @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+  plan                  Plan               @relation("CurrentPlan", fields: [planId], references: [id])
+  scheduledPlan         Plan?              @relation("ScheduledPlan", fields: [scheduledPlanId], references: [id])
+
+  @@index([status, currentPeriodEnd])
+  @@index([planId])
+  @@map("subscriptions")
+}
+
+// History, never changed. The unique gatewayEventId means a repeated webhook counts once.
+model SubscriptionEvent {
+  id             String    @id @default(uuid())
+  workspaceId    String
+  type           String // assigned | removed | started | renewed | changed | payment_failed | cancel_scheduled | resumed | expired
+  planId         String?
+  previousPlanId String?
+  actorId        String?
+  gatewayEventId String?   @unique
+  amountPaise    Int?
+  note           String?
+  createdAt      DateTime  @default(now())
+  workspace      Workspace @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+
+  @@index([workspaceId, createdAt])
+  @@map("subscription_events")
+}

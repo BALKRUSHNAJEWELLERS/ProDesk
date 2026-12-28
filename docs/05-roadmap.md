@@ -29,6 +29,15 @@ Durations assume one experienced full-stack developer working with an AI assista
 7. Reports and exports, accounting software integrations.
 8. Multi-language UI.
 
-## Immediate next step
+## Next steps (2026-12-26)
 
-Reply with answers to the six open decisions in `04-architecture-and-risks.md` section 7 (or say "use your recommendations"). Then Phase 1 begins.
+Built and tested: everything in the table except two-step sign-in and row-level security (phase 2), legal texts (phase 3), invitations of unregistered people (phase 4) and self-service for data rights (phase 10).
+
+Before opening to the public, in this order:
+
+1. **Owner**: final name and address (they are fixed inside the Windows program), legal texts by a lawyer, an opinion on the advertising rules for CAs and advocates.
+2. **Owner**: accounts for server, two storage buckets, email and a code-signing certificate. See [11-deployment.md](11-deployment.md).
+3. **Two-step sign-in** for administrators and professionals.
+4. Deploy, `npm run launch:check`, one restore drill on the real server, tests on real phones.
+5. An independent penetration test.
+6. A trial with 20 to 50 professionals before advertising.

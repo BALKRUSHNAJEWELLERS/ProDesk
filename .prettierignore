@@ -1,0 +1,8 @@
+.next
+node_modules
+desktop/dist
+src/generated
+prisma/migrations
+package-lock.json
+public
+docs

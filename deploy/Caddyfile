@@ -1,0 +1,26 @@
+# HTTPS certificates are fetched and renewed automatically (Let's Encrypt). Both names must point to this server.
+{
+	email {$ACME_EMAIL}
+}
+
+{$DOMAIN} {
+	encode zstd gzip
+	# Files go straight to the storage; nothing sent here is larger than a long message
+	request_body {
+		max_size 2MB
+	}
+	# Caddy replaces any X-Forwarded-For header a visitor sends, so rate limits see the real address
+	reverse_proxy app:3000 {
+		# Visitors wait a moment while a new version starts, instead of seeing an error
+		lb_try_duration 20s
+	}
+}
+
+# The Windows installer and its updates: files in deploy/downloads/desktop
+downloads.{$DOMAIN} {
+	root * /srv/downloads
+	header X-Content-Type-Options nosniff
+	header /desktop/latest.yml Cache-Control "no-cache"
+	header /desktop/*.exe Content-Disposition attachment
+	file_server
+}

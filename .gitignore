@@ -19,6 +19,8 @@
 
 # production
 /build
+/desktop/node_modules
+/desktop/dist
 
 # misc
 .DS_Store
@@ -32,6 +34,10 @@ yarn-error.log*
 
 # env files (can opt-in for committing if needed)
 .env*
+!.env.example
+/deploy/downloads/desktop/*
+!/deploy/downloads/desktop/.gitkeep
+/src/generated
 
 # vercel
 .vercel
@@ -39,3 +45,12 @@ yarn-error.log*
 # typescript
 *.tsbuildinfo
 next-env.d.ts
+
+/src/generated/prisma
+
+# local dev file storage
+/.storage
+/.storage-test
+/.test-run.log
+/.admin-out.txt
+/test-results
