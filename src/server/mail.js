@@ -1,5 +1,6 @@
 import "server-only";
 import nodemailer from "nodemailer";
+import { keepAlive, serverless } from "./background";
 import { env } from "./env";
 import { logger } from "./logger";
 
@@ -14,7 +15,7 @@ let transport;
 const smtp = () =>
   (transport ??= nodemailer.createTransport({
     url: env().SMTP_URL,
-    pool: true,
+    pool: !serverless(), // a connection kept from an earlier request would be dead there
     connectionTimeout: 10_000,
     greetingTimeout: 10_000,
     socketTimeout: 20_000,
@@ -47,7 +48,9 @@ export async function deliverMail({ to, replyTo, subject, text, html }) {
  * whether or not the address has an account.
  */
 export function sendMail(message) {
-  deliverMail(message).catch((err) =>
-    logger.error("email could not be sent", { subject: message.subject, err }),
+  keepAlive(
+    deliverMail(message).catch((err) =>
+      logger.error("email could not be sent", { subject: message.subject, err }),
+    ),
   );
 }

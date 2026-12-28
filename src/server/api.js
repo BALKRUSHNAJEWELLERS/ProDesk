@@ -4,6 +4,7 @@ import { z, ZodError } from "zod";
 import { AppError, ForbiddenError, ValidationError } from "./errors";
 import { env } from "./env";
 import { logger } from "./logger";
+import { keepAlive, serverless } from "./background";
 import { hasNul } from "@/lib/redirect";
 
 // Plain wording for the length and range limits people actually hit; schema-specific messages still win
@@ -32,6 +33,10 @@ export function clientIp(request) {
 }
 const REQUEST_ID = /^[\w-]{8,64}$/;
 
+/** Without a timer, every change sends the emails and reminders that are due by then. Loaded when needed. */
+const afterChange = () =>
+  import("./jobs/runner").then((m) => m.runJobs()).catch((err) => logger.error("background jobs", { err }));
+
 /**
  * Wrap a Route Handler: request id, structured logging, uniform JSON errors.
  *
@@ -54,6 +59,7 @@ export function route(handler) {
         ]);
       const res = await handler({ request, params, log, requestId });
       res.headers.set("x-request-id", requestId);
+      if (serverless() && !SAFE.has(request.method)) keepAlive(afterChange());
       log.info("request", { status: res.status, ms: Date.now() - started });
       return res;
     } catch (e) {

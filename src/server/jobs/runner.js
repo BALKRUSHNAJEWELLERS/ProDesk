@@ -1,4 +1,5 @@
 import "server-only";
+import { serverless } from "../background";
 import { env } from "../env";
 import { logger } from "../logger";
 import { istDate } from "@/lib/dates";
@@ -68,7 +69,7 @@ export const jobsAlive = () =>
 
 /** Start the timer in this server process (once). Safe with several servers: the database prevents duplicates. */
 export function startJobs() {
-  if (state.timer || env().JOBS === "external") return;
+  if (state.timer || env().JOBS === "external" || serverless()) return; // serverless: see route() in api.js
   state.timer = setInterval(() => runJobs().catch(() => {}), EVERY_MS);
   state.timer.unref();
   state.startedAt = Date.now();

@@ -37,7 +37,9 @@ async function Directory({ searchParams }) {
         <span id="results" className="block scroll-mt-20 md:hidden" />
         <p className="mb-4 text-sm text-ink-500">
           {result.total === 0
-            ? "No professionals match"
+            ? filtered
+              ? "No professionals match"
+              : ""
             : `${result.total} verified professional${result.total === 1 ? "" : "s"}`}
           {filtered && result.total > 0 ? " match your search" : ""}
         </p>
@@ -50,12 +52,20 @@ async function Directory({ searchParams }) {
         ) : (
           <EmptyState
             icon={SearchX}
-            title="No professionals found"
-            text="Try removing a filter or searching a broader term."
+            title={filtered ? "No professionals found" : "Our first professionals are joining"}
+            text={
+              filtered
+                ? "Try removing a filter or searching a broader term."
+                : "Every professional is checked before they appear here. Please come back soon."
+            }
             action={
-              filtered && (
+              filtered ? (
                 <Button variant="secondary" href="/professionals">
                   Clear all filters
+                </Button>
+              ) : (
+                <Button variant="secondary" href="/for-professionals">
+                  Join as a professional
                 </Button>
               )
             }
