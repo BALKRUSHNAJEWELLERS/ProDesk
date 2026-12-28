@@ -1,5 +1,6 @@
-/** Where the browser uploads to and downloads from. Must match how the S3 driver builds its addresses. */
+/** Where the browser uploads to and downloads from. Must match how the storage driver builds its addresses. */
 export function storageOrigin(env = process.env) {
+  if (env.STORAGE_DRIVER === "cloudinary") return "https://api.cloudinary.com";
   if (env.S3_ENDPOINT) return new URL(env.S3_ENDPOINT).origin;
   if (env.S3_BUCKET) return `https://${env.S3_BUCKET}.s3.${env.S3_REGION || "ap-south-1"}.amazonaws.com`;
   return "";

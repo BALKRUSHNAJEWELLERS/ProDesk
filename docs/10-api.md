@@ -32,8 +32,8 @@ Codes: `validation_error` 400, `unauthorized` 401, `forbidden`/`email_not_verifi
 
 Content never passes through the API: metadata lives in PostgreSQL (`stored_files`), bytes in private object storage.
 
-1. `POST /api/files` `{ filename, mimeType, size, purpose: "document"|"verification" }` returns `{ file, upload: { url, method: "PUT", headers } }` (URL valid 5 minutes; size is part of the signature on S3).
-2. `PUT` the bytes to `upload.url` with the given headers.
+1. `POST /api/files` `{ filename, mimeType, size, purpose: "document"|"verification" }` returns `{ file, upload: { url, method, headers, fields } }` (URL valid 5 minutes; size is part of the signature on S3).
+2. Send the bytes to `upload.url`: a `PUT` of the raw bytes, or, when `fields` is present, a `POST` of a form holding those fields and then `file` (Cloudinary).
 3. `POST /api/files/:id/complete` verifies the stored size and magic bytes against the declared type; mismatches are deleted and marked `REJECTED` (422).
 4. Attach the file: `POST /api/documents` (`fileId`), `POST /api/documents/:id/versions`, `POST /api/professionals/me/verification`, or `POST /api/portal/document-requests/:id/fulfil`.
 5. Download: `GET /api/documents/:id/download` (or the portal / admin equivalent) returns `{ url, expiresInSeconds: 60 }` and writes an audit record. A client's request flow uses `POST /api/portal/document-requests/:id/upload` in place of step 1.
@@ -44,7 +44,16 @@ Reviews: `POST /api/documents/:id/review` `{ decision: "APPROVE"|"REJECT", versi
 
 Allowed types: PDF, PNG, JPEG, WebP, DOC/DOCX, XLS/XLSX, CSV, TXT; max 25 MB (also a database CHECK constraint). SVG, HTML and ZIP are refused. Storage keys are random UUIDs; filenames never appear in paths. Documents are soft-deleted (access removed, content retained).
 
-**Drivers** (`STORAGE_DRIVER`): `local` (development only: files in `.storage/`, HMAC-signed expiring URLs served by `/api/storage/local`, refused in production) and `s3` (AWS S3 or S3-compatible such as R2 or MinIO; configure `S3_BUCKET`, `S3_REGION`, optional `S3_ENDPOINT`, `S3_ACCESS_KEY_ID`, `S3_SECRET_ACCESS_KEY`). The bucket must be private with default encryption and public access blocked.
+**Drivers** (`STORAGE_DRIVER`):
+
+- `local` — development only: files in `.storage/`, HMAC-signed expiring URLs served by `/api/storage/local`, refused in production.
+- `s3` — AWS S3 or S3-compatible such as R2 or MinIO; configure `S3_BUCKET`, `S3_REGION`, optional `S3_ENDPOINT`, `S3_ACCESS_KEY_ID`, `S3_SECRET_ACCESS_KEY`. The bucket must be private with default encryption and public access blocked.
+- `cloudinary` — configure `CLOUDINARY_CLOUD_NAME`, `CLOUDINARY_API_KEY`, `CLOUDINARY_API_SECRET`. Every object is a `raw` asset of type `authenticated`, which Cloudinary refuses to serve from an ordinary address. Three things differ from S3 and are handled in `src/server/storage/cloudinary.js`:
+  - Cloudinary's signed *delivery* URLs never expire, so downloads use its download API (`private_download_url`) with an `expires_at` instead.
+  - The browser uploads with a signed `POST` form rather than a `PUT`, and Cloudinary cannot sign a size limit, so the declared size is only enforced afterwards, at step 3.
+  - There is no copy operation, so step 3 re-uploads the object from a short-lived link to itself; if Cloudinary refuses that, the object is moved instead.
+
+  `node scripts/launch-check.mjs` exercises all of this against the real account, including whether the object really landed private.
 
 ## Endpoints
 
@@ -295,7 +304,7 @@ A step that is not allowed in the current state returns 409. Codes: `invalid_sta
 
 - The Windows app uses the same pages, API and session cookie. There are no desktop-only endpoints. It calls `GET /api/health` while it is waiting for a lost connection.
 - `window.desktop` exists only inside the app, on pages of the configured server: `version`, `download(url)` (HTTPS address, shows Save as) and `show()` (brings the window forward). Use it through `src/lib/desktop.js`; everything must also work without it.
-- Every page has a Content Security Policy (`src/lib/csp.js`). It is made when the page is requested, because it contains the address of the file storage (`S3_*`).
+- Every page has a Content Security Policy (`src/lib/csp.js`). It is made when the page is requested, because it contains the address of the file storage (`S3_*`, or Cloudinary).
 - Forms handled by script need `method="post"` (`tests/forms.test.js`). Otherwise a click before the page has loaded puts the fields into the address.
 
 ## Administration, ITR interest and plans (Phase 12)

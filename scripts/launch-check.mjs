@@ -17,6 +17,7 @@ import {
   S3Client,
 } from "@aws-sdk/client-s3";
 import { getSignedUrl } from "@aws-sdk/s3-request-presigner";
+import { v2 as cloudinary } from "cloudinary";
 import nodemailer from "nodemailer";
 import pg from "pg";
 
@@ -46,7 +47,11 @@ const get = (url, options) =>
 await group("Settings", () => {
   must(/^https:\/\/[^/]+$/.test(app), "APP_URL is an https address", "For example https://app.example.com");
   must((e.SESSION_SECRET ?? "").length >= 32 && !/dev-only/i.test(e.SESSION_SECRET), "SESSION_SECRET is set");
-  must(e.STORAGE_DRIVER === "s3", "Files go to S3-compatible storage", "Set STORAGE_DRIVER=s3 and S3_*");
+  must(
+    ["s3", "cloudinary"].includes(e.STORAGE_DRIVER),
+    "Files go to storage outside this server",
+    "Set STORAGE_DRIVER=s3 with S3_*, or STORAGE_DRIVER=cloudinary with CLOUDINARY_*",
+  );
   must(
     e.SMTP_URL && e.MAIL_FROM,
     "Email is set up",
@@ -156,6 +161,92 @@ if (e.STORAGE_DRIVER === "s3")
       .then((r) => r.Status === "Enabled")
       .catch(() => false);
     should(versions, "Deleted files can be recovered (versioning)", "Not on, or this key may not ask");
+  });
+
+if (e.STORAGE_DRIVER === "cloudinary")
+  await group("Document storage", async () => {
+    cloudinary.config({
+      cloud_name: e.CLOUDINARY_CLOUD_NAME,
+      api_key: e.CLOUDINARY_API_KEY,
+      api_secret: e.CLOUDINARY_API_SECRET,
+      secure: true,
+    });
+    const { cloud_name, api_key, api_secret } = cloudinary.config();
+    must(cloud_name && api_key && api_secret, "The Cloudinary account is named in the settings");
+    if (!(cloud_name && api_key && api_secret)) return;
+    const raw = { resource_type: "raw", type: "authenticated" };
+    const key = `launch-check/${randomUUID()}`;
+    const text = "launch check";
+    const expiry = (seconds) => Math.floor(Date.now() / 1000) + seconds;
+    const link = (seconds = 60, attachment = false) =>
+      cloudinary.utils.private_download_url(key, "", { ...raw, attachment, expires_at: expiry(seconds) });
+
+    // The browser's own upload: a signed form, exactly as the app hands it out
+    const timestamp = Math.floor(Date.now() / 1000);
+    const params = { public_id: key, type: "authenticated", timestamp };
+    const form = new FormData();
+    for (const [name, value] of Object.entries(params)) form.append(name, String(value));
+    form.append("api_key", api_key);
+    form.append("signature", cloudinary.utils.api_sign_request(params, api_secret));
+    form.append("file", new Blob([text], { type: "text/plain" }), "launch-check.txt");
+    const sent = await get(`https://api.cloudinary.com/v1_1/${cloud_name}/raw/upload`, {
+      method: "POST",
+      body: form,
+    });
+    must(sent.ok, "A file can be sent with an upload link", `Cloudinary answered ${sent.status}`);
+    if (!sent.ok) return;
+    const uploaded = await sent.json();
+    try {
+      must(
+        uploaded.type === "authenticated",
+        "It is stored privately",
+        `It landed as "${uploaded.type}". The app moves it, but it is briefly reachable at ${uploaded.secure_url}`,
+      );
+      if (uploaded.type !== "authenticated")
+        await cloudinary.uploader.rename(key, key, { ...raw, type: uploaded.type, to_type: "authenticated" });
+
+      const found = await cloudinary.api.resource(key, raw).catch(() => null);
+      must(found?.bytes === text.length, "Its size can be read back");
+
+      const back = await get(link());
+      must(back.ok && (await back.text()) === text, "It can be read with a download link");
+
+      const open = await get(uploaded.secure_url.replace("/upload/", "/authenticated/"));
+      must(!open.ok, "Nobody can read it without a link", "This asset is PUBLIC");
+
+      const stale = await get(
+        cloudinary.utils.private_download_url(key, "", { ...raw, expires_at: expiry(-60) }),
+      );
+      must(!stale.ok, "A link stops working once it is old", "Expiry is being ignored");
+
+      const part = await get(link(), { headers: { Range: "bytes=0-3" } });
+      should(
+        part.status === 206,
+        "Part of a file can be read on its own",
+        "Cloudinary sends whole files; the app reads the whole file to check its type",
+      );
+
+      const copy = `${key}-sealed`;
+      const copied = await cloudinary.uploader
+        .upload(link(300), { public_id: copy, ...raw, overwrite: true })
+        .then(() => true)
+        .catch(() => false);
+      should(
+        copied,
+        "A file can be copied before it is checked",
+        "Cloudinary refused the copy; the app moves the file instead, so a failed scan cannot be retried",
+      );
+      if (copied) await cloudinary.uploader.destroy(copy, { ...raw, invalidate: true });
+
+      const named = await get(link(60, "statement.txt"));
+      should(
+        named.ok && /statement\.txt/.test(named.headers.get("content-disposition") ?? ""),
+        "A download keeps the file's own name",
+        "Downloads will be named after the stored id instead",
+      );
+    } finally {
+      await cloudinary.uploader.destroy(key, { ...raw, invalidate: true }).catch(() => {});
+    }
   });
 
 if (e.SMTP_URL)

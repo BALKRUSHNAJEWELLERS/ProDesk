@@ -10,8 +10,12 @@ const schema = z
     SESSION_SECRET: z.string().min(32, "SESSION_SECRET must be at least 32 characters"),
     APP_URL: z.url(),
     LOG_LEVEL: z.enum(["debug", "info", "warn", "error"]).optional(),
-    // Storage: "local" (dev only) or "s3". S3_* are read by the S3 driver; see docs/10-api.md
-    STORAGE_DRIVER: z.enum(["local", "s3"]).optional(),
+    // Storage: "local" (dev only), "s3" or "cloudinary". S3_* are read by the S3 driver; see docs/10-api.md
+    STORAGE_DRIVER: z.enum(["local", "s3", "cloudinary"]).optional(),
+    // Cloudinary storage (STORAGE_DRIVER=cloudinary)
+    CLOUDINARY_CLOUD_NAME: optional(z.string().min(1)),
+    CLOUDINARY_API_KEY: optional(z.string().min(1)),
+    CLOUDINARY_API_SECRET: optional(z.string().min(1)),
     // Virus scanner (clamd). Without it, uploads are only checked for type and size.
     CLAMAV_HOST: optional(z.string().min(1)),
     CLAMAV_PORT: optional(z.coerce.number().int().min(1).max(65535)),

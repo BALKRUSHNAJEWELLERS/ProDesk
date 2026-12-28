@@ -50,7 +50,7 @@ export async function api(path, { method = "GET", body, workspaceId, background,
 }
 
 /**
- * Three-step private upload: register metadata -> PUT bytes to the signed URL -> complete (server verifies
+ * Three-step private upload: register metadata -> send the bytes to the signed URL -> complete (server verifies
  * size and file signature). `start` overrides step 1 for flows with their own endpoint; other options go to api().
  */
 export async function uploadFile(file, { purpose, start, ...options } = {}) {
@@ -63,12 +63,19 @@ export async function uploadFile(file, { purpose, start, ...options } = {}) {
   const first = start
     ? await api(start, { method: "POST", body: meta, ...options })
     : await api("/api/files", { method: "POST", body: { ...meta, purpose }, ...options });
-  const put = await fetch(first.upload.url, {
+  // A driver either takes the raw bytes (PUT) or a form with its own signed fields (POST)
+  let body = file;
+  if (first.upload.fields) {
+    body = new FormData();
+    for (const [name, value] of Object.entries(first.upload.fields)) body.append(name, String(value));
+    body.append("file", file);
+  }
+  const sent = await fetch(first.upload.url, {
     method: first.upload.method ?? "PUT",
     headers: first.upload.headers,
-    body: file,
+    body,
   }).catch(() => null);
-  if (!put?.ok) throw new ApiError("Upload failed. Please try again.", { status: put?.status ?? 0 });
+  if (!sent?.ok) throw new ApiError("Upload failed. Please try again.", { status: sent?.status ?? 0 });
   await api(`/api/files/${first.file.id}/complete`, { method: "POST", ...options });
   return first.file;
 }

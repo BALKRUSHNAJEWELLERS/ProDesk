@@ -1,5 +1,6 @@
 import Link from "next/link";
 import { FileText } from "lucide-react";
+import { Button } from "@/components/ui/Button";
 import { PageHeader } from "@/components/ui/Extras";
 import { ListCard } from "@/components/dashboard/ListCard";
 import { DownloadButton } from "@/components/dashboard/DownloadButton";
@@ -63,7 +64,12 @@ export default async function Page() {
         empty={{
           icon: FileText,
           title: "No documents yet",
-          text: "Files you send and files shared with you will appear here.",
+          text: "You send a document when one of your professionals asks you for it. Their requests appear under Document requests.",
+          action: (
+            <Button variant="secondary" href="/client/document-requests">
+              Go to document requests
+            </Button>
+          ),
         }}
       />
     </>
